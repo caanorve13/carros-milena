@@ -121,13 +121,13 @@ function toast(t,err){const e=$('#toast');e.textContent=t;e.className='on'+(err?
 async function api(fn,...a){
  try{return await llamar(fn,T(),...a)}
  catch(e){
-  if(e.message==='SESION'||/SESION/.test(e.message)){token=null;try{localStorage.removeItem(KEY)}catch(x){}S.d=null;cerrar();pintar();throw new Error('Entra otra vez con tu código.')}
+  if(e.message==='SESION'||/SESION/.test(e.message)){token=null;try{localStorage.removeItem(KEY)}catch(x){}borraCache();S.d=null;cerrar();pintar();throw new Error('Entra otra vez con tu código.')}
   throw e}
 }
 
 // ---------- Datos ----------
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const hoy=()=>S.d?S.d.hoy:iso(new Date());
+const hoy=()=>iso(new Date());
 const placas=()=>Object.keys(S.d.carros);
 const movsDe=p=>S.d.movs.filter(m=>m.placa===p);
 const sum=l=>l.reduce((t,x)=>({i:t.i+x.ingreso,g:t.g+x.gasto}),{i:0,g:0});
@@ -220,9 +220,13 @@ function cerrar(){const s=document.getElementById('sh');if(s)s.remove()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')cerrar()});
 
 // ---------- Eventos ----------
-async function recargar(){try{const d=await api('datos');S.d=d;if(S.vista==='hoy'||S.vista==='papeles')pintar()}catch(e){}} // en Anotar y Carros no se repinta: no se pierde lo que está escribiendo
+const CK='carros_cache';
+function guardaCache(){try{localStorage.setItem(CK,JSON.stringify(S.d))}catch(e){}}
+function borraCache(){try{localStorage.removeItem(CK)}catch(e){}}
+async function recargar(){try{const d=await api('datos');S.d=d;guardaCache();if(S.vista==='hoy'||S.vista==='papeles')pintar()}catch(e){}} // en Anotar y Carros no se repinta: no se pierde lo que está escribiendo
 async function cargar(){
- try{S.d=await api('datos');pintar()}catch(e){if(token){root.innerHTML=`<header><h1>Carros de Milena</h1></header><main><section><p>${esc(e.message)}</p><button class="main" id="rt">Reintentar</button></section></main>`}}
+ if(S.d){recargar();return} // ya hay datos guardados a la vista: se actualizan detrás
+ try{S.d=await api('datos');guardaCache();pintar()}catch(e){if(token){root.innerHTML=`<header><h1>Carros de Milena</h1></header><main><section><p>${esc(e.message)}</p><button class="main" id="rt">Reintentar</button></section></main>`}}
 }
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target;
@@ -245,7 +249,7 @@ document.addEventListener('submit',async e=>{
    const r=await api('guardarMov',{id:id||f.dataset.nid,nuevo:!id,placa:d.placa,tipo:d.tipo,fecha:d.fecha,valor,detalle});
    const i=S.d.movs.findIndex(x=>x.id===r.id);
    if(i>=0)S.d.movs[i]=r;else S.d.movs.push(r);
-   if(!id)S.sel=r.placa;cerrar();toast(id?'Cambios guardados':'Guardado ✓');pintar();
+   guardaCache();if(!id)S.sel=r.placa;cerrar();toast(id?'Cambios guardados':'Guardado ✓');pintar();
    const vk={'SOAT':'soat','Técnico-mecánica':'tecnomecanica','Impuestos':'impuestos'}[motivo];
    if(vk&&!id&&d.tipo==='gasto'){const y=new Date(d.fecha+'T00:00');y.setFullYear(y.getFullYear()+1);hoja(`<h2>¿Actualizar el vencimiento?</h2><p>${esc(motivo)} de ${esc(d.placa)}: ¿ponerlo hasta el ${fechaCorta(iso(y))} de ${y.getFullYear()}?</p><input type="date" id="nv" value="${iso(y)}"><div style="display:flex;gap:10px;margin-top:12px"><button class="main" data-nv="${vk}|${esc(d.placa)}">Sí, guardar</button><button data-x="1" style="min-height:56px;flex:0 0 90px">No</button></div>`)}
   }catch(x){toast(x.message,1);b.disabled=false;b.textContent=id?'Guardar cambios':'Guardar'}
@@ -268,10 +272,10 @@ document.addEventListener('click',async e=>{
   if(!t.dataset.sure){t.dataset.sure=Date.now();t.textContent='Toca otra vez para borrar';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='Borrar este movimiento'}},4000);return}
   if(Date.now()-Number(t.dataset.sure)<400)return;
   t.disabled=true;
-  try{await api('borrarMov',t.dataset.del);S.d.movs=S.d.movs.filter(x=>x.id!==t.dataset.del);cerrar();toast('Borrado');pintar()}catch(x){toast(x.message,1);t.disabled=false}
+  try{await api('borrarMov',t.dataset.del);S.d.movs=S.d.movs.filter(x=>x.id!==t.dataset.del);guardaCache();cerrar();toast('Borrado');pintar()}catch(x){toast(x.message,1);t.disabled=false}
   return}
  if(t.id==='aj'){hoja(`<h2>Ajustes</h2><form class="form" id="cc"><label>Código nuevo (8 a 20, con letras y números)<input name="n" autocapitalize="characters" autocomplete="off" maxlength="20" style="text-transform:uppercase"></label><button class="main">Cambiar código</button><p class="hint" style="margin:0">Al cambiarlo, se cierra la sesión en los demás aparatos.</p></form><button class="ghost" id="so" style="width:100%;margin-top:6px">Salir de la app</button>`);return}
- if(t.id==='so'){try{await api('salir')}catch(x){}token=null;try{localStorage.removeItem(KEY)}catch(x){}S.d=null;cerrar();pintar();return}
+ if(t.id==='so'){try{await api('salir')}catch(x){}token=null;try{localStorage.removeItem(KEY)}catch(x){}borraCache();S.d=null;cerrar();pintar();return}
 });
 document.addEventListener('submit',async e=>{
  if(e.target.id!=='cc')return;e.preventDefault();
@@ -296,6 +300,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('input',e=>{ // miles con puntos mientras escribe
  const t=e.target;if(t.name==='valor'||(t.dataset&&['tarifa','kmActual','aceiteKm'].includes(t.dataset.c))){const d=t.value.replace(/\D/g,'');t.value=d?Number(d).toLocaleString('es-CO'):''}
 });
+if(token){try{const c=localStorage.getItem(CK);if(c)S.d=JSON.parse(c)}catch(e){}}
 pintar();
 if(token)cargar();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&S.d&&!$('#sh'))recargar()});
